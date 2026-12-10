@@ -1,26 +1,19 @@
-/**
- * AUXILIA — React SPA (static Amplify Hosting, no SSR)
- *
- * Access model: anonymous-first. No login wall.
- * Pathway engine is pure and runs locally; /api/* API Gateway routes
- * persist session + plan state when the backend is deployed.
- * Client-side crisis screen runs before any network call.
- */
-
-import { useState, useEffect, useCallback, useMemo } from 'react';
-
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
-  deterministicCrisisScreen,
+  classifyLocally,
   deterministicCrisisScreenDetailed,
+  concernToPathway,
+  type ClassificationOutput,
 } from './lib/ai-contract';
-import { advance, start, type Pathway } from './lib/engine';
-import { SERVICES, filterServices, type ServiceResource } from './lib/services';
-
+import { advance, start, type Pathway, type PathwayState, type PathwayStep } from './lib/engine';
+import { filterServices, parsePublishedServices, type ServiceResource } from './lib/services';
 import distressPathway from '../pathways/distress.json';
 import substancePathway from '../pathways/substance.json';
 import crisisPathway from '../pathways/crisis.json';
 import PrivacyNotice from './components/PrivacyNotice';
-import amplifyOutputs from '../amplify_outputs.json';
+
+const AccountPanel = lazy(() => import('./components/AccountPanel'));
+const ServiceDirectoryManager = lazy(() => import('./components/ServiceDirectoryManager'));
 
 const PATHWAYS: Record<string, Pathway> = {
   distress: distressPathway as Pathway,
@@ -28,549 +21,382 @@ const PATHWAYS: Record<string, Pathway> = {
   crisis: crisisPathway as Pathway,
 };
 
-const outputConfig = amplifyOutputs as { custom?: { apiUrl?: string } };
-const API_BASE = import.meta.env.VITE_API_BASE || outputConfig.custom?.apiUrl || '';
+const API_BASE = import.meta.env.VITE_API_BASE || '';
 
-function postApi(path: string, body: Record<string, unknown>) {
+async function postApi(path: string, body: Record<string, unknown> = {}) {
   return fetch(`${API_BASE}${path}`, {
     method: 'POST',
+    credentials: 'include',
+    cache: 'no-store',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
 }
 
 export default function App() {
-  const [sessionId, setSessionId] = useState<string | null>(null);
-  const [sessionLoading, setSessionLoading] = useState(true);
   const [activePathway, setActivePathway] = useState<string | null>(null);
-  const [pathwayState, setPathwayState] = useState<any>(null);
-  const [currentStep, setCurrentStep] = useState<any>(null);
-  const [transitions, setTransitions] = useState<string[]>([]);
-  const [crisisDetected, setCrisisDetected] = useState(false);
-  const [crisisKeyword, setCrisisKeyword] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [apiConnected, setApiConnected] = useState(false);
-  const [isOnline, setIsOnline] = useState(true);
-  const [lang, setLang] = useState<'en' | 'sw'>('en');
+  const [pathwayState, setPathwayState] = useState<PathwayState | null>(null);
+  const [currentStep, setCurrentStep] = useState<PathwayStep | null>(null);
+  const [description, setDescription] = useState('');
+  const [sessionActive, setSessionActive] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
   const [showPrivacy, setShowPrivacy] = useState(false);
+  const [showAccount, setShowAccount] = useState(false);
+  const [showServiceManager, setShowServiceManager] = useState(false);
+  const [services, setServices] = useState<ServiceResource[]>([]);
+  const [serviceDirectoryLoading, setServiceDirectoryLoading] = useState(true);
+  const [serviceDirectoryUnavailable, setServiceDirectoryUnavailable] = useState(false);
+  const sessionPromise = useRef<Promise<boolean> | null>(null);
+  const syncAvailable = useRef(true);
 
-  // --- Session lifecycle (spec §6) ---
   useEffect(() => {
-    let mounted = true;
-    const init = async () => {
-      let existing: string | null = null;
-      try {
-        existing = sessionStorage.getItem('auxilia_sid');
-      } catch {
-        // Session continues in memory when browser storage is unavailable.
-      }
-
-      try {
-        const res = await postApi('/api/session', { action: 'create', sessionId: existing });
-        if (res.ok) {
-          const data = await res.json();
-          if (mounted) {
-            setSessionId(data.sessionId);
-            setApiConnected(true);
-            try {
-              sessionStorage.setItem('auxilia_sid', data.sessionId);
-            } catch {
-              // Keep the session in memory when browser storage is unavailable.
-            }
-          }
-        } else {
-          if (mounted) {
-            setApiConnected(false);
-            setSessionId(existing);
-          }
-        }
-      } catch {
-        if (mounted) {
-          setApiConnected(false);
-          setSessionId(existing);
-        }
-      } finally {
-        if (mounted) setSessionLoading(false);
-      }
-    };
-    init();
-    return () => { mounted = false; };
-  }, []);
-
-  // Connection status
-  useEffect(() => {
-    setIsOnline(navigator.onLine);
-    const handleOnline = () => setIsOnline(true);
-    const handleOffline = () => setIsOnline(false);
+    const handleOnline = () => setNotice('');
+    const handleOffline = () => setNotice('You are offline. The topic chooser and pathways still work.');
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+    if (!navigator.onLine) handleOffline();
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
   }, []);
 
-  // --- Start a pathway ---
+  useEffect(() => {
+    if (!API_BASE) {
+      setServiceDirectoryUnavailable(true);
+      setServiceDirectoryLoading(false);
+      return;
+    }
+    let active = true;
+    fetch(`${API_BASE}/api/services`, { cache: 'no-store', credentials: 'omit' })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Service directory is unavailable.');
+        return parsePublishedServices(await response.json());
+      })
+      .then((loaded) => { if (active) setServices(loaded); })
+      .catch(() => { if (active) setServiceDirectoryUnavailable(true); })
+      .finally(() => { if (active) setServiceDirectoryLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  const ensureSession = useCallback(async () => {
+    if (!API_BASE) return false;
+    if (sessionPromise.current) return sessionPromise.current;
+    const request = (async () => {
+      try {
+        const response = await postApi('/api/session', { action: 'create' });
+        if (!response.ok) return false;
+        syncAvailable.current = true;
+        setSessionActive(true);
+        return true;
+      } catch {
+        return false;
+      }
+    })();
+    sessionPromise.current = request;
+    try {
+      return await request;
+    } finally {
+      sessionPromise.current = null;
+    }
+  }, []);
+
   const startPathway = useCallback((id: string) => {
     const pathway = PATHWAYS[id];
     if (!pathway) return;
-
-    // Client-side crisis screen BEFORE anything else (spec §9 rule 1)
-    if (id === 'crisis') {
-      setCrisisDetected(true);
-    }
-
+    const nextState = start(pathway, () => Date.now());
     setActivePathway(id);
-    setCrisisKeyword(null);
-    setTransitions([]);
-    setPathwayState({
-      currentStepId: pathway.steps[0].id,
-      visited: [pathway.steps[0].id],
-      audit: [{ stepId: pathway.steps[0].id, ruleId: `start:${id}`, at: Date.now() }],
-      state: {},
-    });
-    setCurrentStep(pathway.steps[0]);
-    setError(null);
-  }, []);
+    setPathwayState(nextState);
+    setCurrentStep(pathway.steps[0] ?? null);
+    setDescription('');
+    setNotice('');
+    if (id !== 'crisis') void ensureSession();
+  }, [ensureSession]);
 
-  // --- Client-side interpret: run crisis screen first, then API if available ---
-  const handleInterpret = useCallback(async (text: string) => {
-    // Rule 1: deterministic crisis screen first, before any network call
-    const detailed = deterministicCrisisScreenDetailed(text);
-    if (detailed.isCrisis) {
-      setCrisisDetected(true);
-      setCrisisKeyword(detailed.matchedKeyword ?? undefined);
+  const handleInterpret = async () => {
+    const text = description.trim();
+    if (!text) {
+      setNotice('Add a few words, or choose a topic below.');
+      return;
+    }
+    if (text.length > 1000) {
+      setNotice('Please keep your description under 1,000 characters.');
+      return;
     }
 
-    if (!sessionId) return null;
-
-    if (!apiConnected || !isOnline) {
-      // Fallback ladder L2/L3 — works offline
-      return {
-        concern: 'other',
-        possibleCrisis: detailed.isCrisis,
-        confidence: 'low',
-        source: 'local',
-      };
-    }
-
+    setDescription('');
+    setBusy(true);
+    setNotice('');
     try {
-      const res = await postApi('/api/interpret', { text, sessionId });
-
-      if (!res.ok) {
-        return {
-          concern: 'other',
-          possibleCrisis: detailed.isCrisis,
-          confidence: 'low',
-          source: 'fallback',
-        };
+      const crisis = deterministicCrisisScreenDetailed(text);
+      if (crisis.isCrisis) {
+        startPathway('crisis');
+        return;
       }
 
-      return await res.json();
-    } catch {
-      return {
-        concern: 'other',
-        possibleCrisis: detailed.isCrisis,
-        confidence: 'low',
-        source: 'fallback',
-      };
+      let interpretation: ClassificationOutput | null = null;
+      if (API_BASE && navigator.onLine && await ensureSession()) {
+        try {
+          const response = await postApi('/api/interpret', { text });
+          if (response.ok) interpretation = await response.json() as ClassificationOutput;
+        } catch {
+          // A local topic match remains available when the API is unreachable.
+        }
+      }
+
+      const localClassification = classifyLocally(text);
+      const result = interpretation && interpretation.confidence !== 'low' && interpretation.concern !== 'other'
+        ? {
+          ...interpretation,
+          possibleCrisis: interpretation.possibleCrisis || localClassification.possibleCrisis,
+        }
+        : {
+          ...localClassification,
+          possibleCrisis: localClassification.possibleCrisis || Boolean(interpretation?.possibleCrisis),
+        };
+      if (result.possibleCrisis) {
+        startPathway('crisis');
+      } else if (result.confidence !== 'low' && result.concern !== 'other') {
+        startPathway(concernToPathway(result.concern));
+      } else {
+        setNotice('Choose the topic that feels closest. You can change your choice at any time.');
+      }
+    } finally {
+      setBusy(false);
     }
-  }, [sessionId, apiConnected, isOnline]);
+  };
 
-  // --- Advance a step (syncs to backend when connected) ---
-  const handleStepInput = useCallback(async (input: string | null) => {
+  const handleStepInput = async (input: string | null) => {
     if (!activePathway || !pathwayState) return;
-
-    // Advance locally first (pure engine — instant, works offline)
     const pathway = PATHWAYS[activePathway];
-    const clock = () => Date.now();
-    const result = advance(pathway, pathwayState, input ?? null, clock);
-
+    const result = advance(pathway, pathwayState, input, () => Date.now());
     setPathwayState(result.state);
     setCurrentStep(result.step);
-    setTransitions(result.transitions || []);
-    setError(null);
 
-    // Persist to backend when available
-    if (sessionId && apiConnected && isOnline) {
-      try {
-        await postApi('/api/plan', { pathwayId: activePathway, input, sessionId });
-      } catch {
-        // Backend unreachable — local state is authoritative
+    if (API_BASE && (sessionActive || sessionPromise.current)) {
+      const sessionReady = sessionActive || await sessionPromise.current;
+      if (sessionReady && !navigator.onLine) {
+        syncAvailable.current = false;
+        setNotice('Your plan is still available on this device; syncing is unavailable.');
+      } else if (sessionReady && syncAvailable.current) {
+        try {
+          const response = await postApi('/api/plan', { pathwayId: activePathway, input });
+          if (!response.ok) {
+            syncAvailable.current = false;
+            setNotice('Your plan is still available on this device; syncing is unavailable.');
+          }
+        } catch {
+          syncAvailable.current = false;
+          setNotice('Your plan is still available on this device; syncing is unavailable.');
+        }
       }
     }
-  }, [sessionId, activePathway, pathwayState, apiConnected, isOnline]);
+  };
 
-  // --- End session (spec §6: prominent End session control) ---
   const handleEndSession = async () => {
-    if (!sessionId) return;
-    try {
-      await postApi('/api/session/end', { action: 'end', sessionId });
-    } catch {
-      // ignore
+    if (API_BASE) {
+      try {
+        if (sessionPromise.current) await sessionPromise.current;
+        await postApi('/api/session/end', { action: 'end' });
+      } catch {
+        setNotice('The session could not be cleared on the server. Close this browser tab to end local access.');
+      }
     }
-    try {
-      sessionStorage.removeItem('auxilia_sid');
-    } catch {
-      // Nothing to clear when browser storage is unavailable.
-    }
-    setSessionId(null);
+    setSessionActive(false);
+    setDescription('');
     setActivePathway(null);
     setPathwayState(null);
     setCurrentStep(null);
-    setTransitions([]);
-    setCrisisDetected(false);
-    setCrisisKeyword(null);
-    setError(null);
   };
 
-  // --- WhatsApp share ---
-  const handleWhatsAppShare = useCallback(() => {
-    if (!currentStep || currentStep.kind !== 'script') return;
-
-    const step = currentStep as any;
-    const message =
-      step.whatsappScript ||
-      step.body ||
-      'I need support. Can you help me?';
-    const url = `https://wa.me/?text=${encodeURIComponent(message)}`;
-
-    // Try to open WhatsApp; fallback to copying text
-    try {
-      window.open(url, '_blank');
-    } catch {
-      navigator.clipboard.writeText(message);
-    }
-  }, [currentStep]);
-
-  // --- Get translated text ---
-  const t = (en: string, sw: string): string => (lang === 'sw' ? sw : en);
-
-  // --- Render step based on kind ---
   const renderStep = () => {
     if (!currentStep) return null;
-
-    switch (currentStep.kind) {
-      case 'info':
-      case 'action':
-      case 'script': {
-        const step = currentStep as any;
-        const body = t(step.body, step.bodySw || step.body);
-        return (
-          <div className="step-fade">
-            <p className="step-body">{body}</p>
-            {step.whatsappScript && (
-              <button
-                className="btn btn-outline btn-full"
-                onClick={handleWhatsAppShare}
-                aria-label="Share via WhatsApp"
-              >
-                📱 Share via WhatsApp
+    if (currentStep.kind === 'choice') {
+      return (
+        <section className="card" aria-labelledby="step-prompt">
+          <h2 id="step-prompt">{currentStep.prompt}</h2>
+          <div className="choice-list">
+            {currentStep.options.map((option) => (
+              <button className="choice-btn" key={option.label} onClick={() => void handleStepInput(option.label)}>
+                {option.label}
               </button>
-            )}
-            {!step.whatsappScript && (
-              <button
-                className="btn btn-primary btn-full"
-                onClick={() => handleStepInput(null)}
-              >
-                {t('Next step →', 'Hatua ifuatayo →')}
-              </button>
-            )}
+            ))}
           </div>
-        );
-      }
-
-      case 'resource': {
-        const pathway = PATHWAYS[activePathway!];
-        const services = filterServices(SERVICES, currentStep.filter);
-        return (
-          <div className="step-fade">
-            <p className="step-body">
-              {t(
-                'Here are verified support services near you.',
-                'Hapa ni huduma za msaada zilizothibitishwa karibu na wewe.'
-              )}
-            </p>
-            <div className="card">
-              {services.length > 0 ? (
-                services.map((s) => (
-                  <div key={s.id} className="service-item">
-                    <strong>{s.name}</strong>
-                    <br />
-                    <span>{s.kind}</span> · {s.campus}
-                    <br />
-                    📞 {s.phone}
-                    {s.whatsapp && (
-                      <>
-                        <br />
-                        📱 WhatsApp: {s.whatsapp}
-                        <button
-                          className="btn btn-outline"
-                          onClick={() => {
-                            const msg = `Hi ${s.name}, I was referred by AUXILIA. I need support.`;
-                            window.open(
-                              `https://wa.me/${s.whatsapp.replace(/\+/g, '')}?text=${encodeURIComponent(msg)}`,
-                              '_blank'
-                            );
-                          }}
-                          aria-label={`WhatsApp ${s.name}`}
-                        >
-                          Message on WhatsApp
-                        </button>
-                      </>
-                    )}
-                  </div>
-                ))
-              ) : (
-                <p>{t('No services found for this category.', 'Huduma yoyote haipo.')}</p>
-              )}
-            </div>
-            <button
-              className="btn btn-primary btn-full"
-              onClick={() => handleStepInput(null)}
-            >
-              {t('Next step →', 'Hatua ifuatayo →')}
-            </button>
-          </div>
-        );
-      }
-
-      case 'choice': {
-        const step = currentStep as any;
-        const prompt = t(step.prompt, step.promptSw || step.prompt);
-        return (
-          <div className="step-fade">
-            <p className="step-body">{prompt}</p>
-            <div className="choice-list">
-              {step.options.map((opt: any) => (
-                <button
-                  key={opt.label}
-                  className="choice-btn"
-                  onClick={() => handleStepInput(opt.label)}
-                  aria-label={opt.label}
-                >
-                  {t(opt.label, opt.labelSw || opt.label)}
-                </button>
-              ))}
-            </div>
-          </div>
-        );
-      }
-
-      case 'end': {
-        const step = currentStep as any;
-        const summary = t(step.summary, step.summarySw || step.summary);
-        return (
-          <div className="step-fade end-summary">
-            <strong>{t('Your plan', 'Mpango wako')}</strong>
-            <p>{summary}</p>
-            <p>
-              {t(
-                'This pathway is complete. You can end your session anytime — all anonymous data is cleared immediately.',
-                'Hii ni kamili. Unavaweza kuwa na msaada.',
-              )}
-            </p>
-            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-              <button
-                className="btn btn-outline btn-full"
-                onClick={() => {
-                  if (typeof window !== 'undefined') {
-                    window.print();
-                  }
-                }}
-              >
-                🖨️ {t('Print / Save plan', 'Print / Hifadhi mpango')}
-              </button>
-              <button
-                className="btn btn-secondary btn-full"
-                onClick={handleEndSession}
-              >
-                {t('End session', 'Weka mtu')}
-              </button>
-            </div>
-          </div>
-        );
-      }
-
-      default:
-        return null;
+        </section>
+      );
     }
-  };
-
-  if (sessionLoading) {
+    if (currentStep.kind === 'resource') {
+      const visibleServices = filterServices(services, currentStep.filter);
+      return (
+        <section className="card">
+          <h2>Support resources</h2>
+          <p>Only active, provider-verified contacts are shown here.</p>
+          {serviceDirectoryLoading && <p role="status">Loading verified contacts…</p>}
+          {serviceDirectoryUnavailable && <p role="status">The verified service directory is unavailable. Try again later or use the topic chooser.</p>}
+          {!serviceDirectoryUnavailable && visibleServices.length === 0 && <p>No verified contacts are currently listed for this pathway.</p>}
+          {visibleServices.map((service) => (
+            <div className="service-item" key={service.id}>
+              <strong>{service.name}</strong>
+              <br />{service.campus} · {service.hours}
+              <br /><a href={`tel:${service.phone}`}>{service.phone}</a>
+              <br /><a href={service.verificationSource} target="_blank" rel="noreferrer">Provider source</a>
+              {service.verifiedAt && <p>Verified {service.verifiedAt}</p>}
+            </div>
+          ))}
+          <button className="btn btn-primary btn-full" onClick={() => void handleStepInput(null)}>Continue</button>
+        </section>
+      );
+    }
+    if (currentStep.kind === 'end') {
+      return (
+        <section className="card end-summary">
+          <h2>Your next step</h2>
+          <p>{currentStep.summary}</p>
+          <p>AUXILIA is not an emergency service and does not diagnose or predict risk.</p>
+          <button className="btn btn-secondary btn-full" onClick={() => void handleEndSession()}>End session</button>
+        </section>
+      );
+    }
     return (
-      <div className="app">
-        <div className="main">
-          <div className="card">
-            <h2>{t('Starting your session…', 'Inasasisha mtu…')}</h2>
-            <p>AUXILIA is preparing your anonymous session.</p>
-          </div>
-        </div>
-      </div>
+      <section className="card">
+        <p className="step-body">{currentStep.body}</p>
+        {currentStep.kind === 'script' && currentStep.whatsappScript && (
+          <button className="btn btn-outline btn-full" onClick={() => {
+            const message = currentStep.whatsappScript;
+            if (!message) return;
+            void navigator.clipboard.writeText(message).catch(() => {
+              setNotice('Clipboard access is unavailable on this device. You can select and copy the message text.');
+            });
+          }}>
+            Copy message
+          </button>
+        )}
+        <button className="btn btn-primary btn-full" onClick={() => void handleStepInput(null)}>Next step</button>
+      </section>
     );
-  }
-
-  const pathway = activePathway ? PATHWAYS[activePathway] : null;
+  };
 
   return (
     <div className="app">
       <header className="header">
-        <div className="logo">
-          <span className="x-mark x-mark-animated" aria-hidden="true">
-            ✕
-          </span>
-          AUXILIA
-        </div>
-        <div className="spacer" />
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-          <button
-            className="btn btn-outline"
-            onClick={() => setLang((l) => (l === 'en' ? 'sw' : 'en'))}
-            aria-label={lang === 'en' ? 'Switch to Kiswahili' : 'Switch to English'}
-          >
-            {lang === 'en' ? 'Kiswahili' : 'English'}
-          </button>
-          <span className="tagline">
-            {t('AI-assisted support navigation', 'Msada ya AI')}
-          </span>
-        </div>
+        <a className="logo" href="/" aria-label="AUXILIA home">
+          <span className="x-mark" aria-hidden="true">✕</span>
+          <span>AUXILIA <small>— AI-assisted support navigation</small></span>
+        </a>
+        <span className="spacer" />
+        <button className="btn btn-outline account-trigger" onClick={() => setShowAccount(true)}>
+          Account / saved plans
+        </button>
       </header>
 
-      {sessionId && (
-        <div className="session-banner">
-          <span>
-            {t('Anonymous session active — no account required', 'Hii ni ya pekee')}
-          </span>
-          <button className="end-session" onClick={handleEndSession}>
-            {t('End session', 'Weka mtu')}
-          </button>
-        </div>
-      )}
-
-      {!apiConnected && sessionId && (
-        <div className="card" style={{ marginBottom: '1rem' }}>
-          <div className="connection-status">
-            <span className="connection-dot" />
-            {isOnline
-              ? t('Backend not connected — running locally', 'Hii si')
-              : t('Offline — pathway engine works without network', 'Hii si')}
-          </div>
-        </div>
-      )}
-
       <main className="main">
-        {crisisDetected && !activePathway && (
-          <div className="crisis-banner crisis-pulse">
-            <strong>{t('If you\'re in immediate danger:', 'Ukiwa hatua:')}</strong>
-            {t(' call 999 or 112 in Kenya, or go to the nearest hospital.', ' piga 999 au 112.')}
-            <br />
-            <strong>{t('AUXILIA is not an emergency service.', 'AUXILIA si.')}</strong>
-          </div>
+        {notice && <p className="notice" role="status">{notice}</p>}
+        {!activePathway ? (
+          <>
+            <p className="prototype-warning">Prototype notice: pathway text and campus contacts still require qualified and provider review. For immediate danger in Kenya, call 999 or 112.</p>
+            <section className="hero">
+              <p className="eyebrow">Connecting people to support.</p>
+              <h1>The next step, made clear.</h1>
+              <p className="swahili-tagline">Hatua inayofuata</p>
+              <p>You don't have to explain it perfectly.</p>
+            </section>
+
+            <section className="card" aria-labelledby="describe-heading">
+              <h2 id="describe-heading">What would help right now?</h2>
+              <label htmlFor="description">Share only what you are comfortable sharing (optional)</label>
+              <textarea
+                id="description"
+                maxLength={1000}
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+                placeholder="For example: I've been feeling overwhelmed by exams."
+                rows={4}
+              />
+              <p className="privacy-inline">If you ask for a topic suggestion, your text is sent to the optional classification service. When enabled, Amazon Bedrock classifies it; it is not saved by AUXILIA. AI does not write your guidance. You can browse topics without sending text.</p>
+              <button className="btn btn-primary btn-full" disabled={busy} onClick={() => void handleInterpret()}>
+                {busy ? 'Finding a topic…' : 'Suggest a topic'}
+              </button>
+            </section>
+
+            <section aria-labelledby="topics-heading">
+              <h2 id="topics-heading">Or browse support topics</h2>
+              <div className="pathway-grid">
+                <button className="pathway-card" onClick={() => startPathway('distress')}>
+                  <h3>Emotional distress</h3><p>Low mood, anxiety, study pressure, or feeling alone.</p>
+                </button>
+                <button className="pathway-card" onClick={() => startPathway('substance')}>
+                  <h3>Substance use</h3><p>Alcohol, cannabis, medication, or recovery support.</p>
+                </button>
+                <button className="pathway-card" onClick={() => startPathway('crisis')}>
+                  <h3>Urgent support</h3><p>Immediate safety, emergency contacts, and reaching someone now.</p>
+                </button>
+              </div>
+            </section>
+          </>
+        ) : (
+          <>
+            <p className="prototype-warning">Prototype pathway · review pending</p>
+            {activePathway === 'crisis' && (
+              <section className="crisis-banner" aria-label="Emergency contacts">
+                <strong>If you or someone else is in immediate danger, call </strong>
+                <a href="tel:999">999</a> or <a href="tel:112">112</a> in Kenya, or go to the nearest hospital.
+                <p>AUXILIA is not an emergency service and cannot provide immediate intervention.</p>
+              </section>
+            )}
+            <button className="btn btn-outline" onClick={() => { setActivePathway(null); setPathwayState(null); setCurrentStep(null); }}>← Choose another topic</button>
+            <h1>{PATHWAYS[activePathway].title}</h1>
+            {renderStep()}
+            {activePathway !== 'crisis' && pathwayState && (
+              <button className="btn btn-outline btn-full" onClick={() => setShowAccount(true)}>
+                Save this pathway to my account
+              </button>
+            )}
+            {!currentStep && pathwayState?.ended && (
+              <section className="card end-summary">
+                <h2>Your next step</h2>
+                <p>{pathwayState.ended.summary}</p>
+                <p>AUXILIA is not an emergency service and does not diagnose or predict risk.</p>
+                <button className="btn btn-secondary btn-full" onClick={() => void handleEndSession()}>End session</button>
+              </section>
+            )}
+            {pathwayState?.audit.length ? (
+              <details className="audit-details">
+                <summary>How this step was chosen</summary>
+                <ol>{pathwayState.audit.map((entry, index) => <li key={`${entry.ruleId}-${index}`}>{entry.stepId}: {entry.ruleId}</li>)}</ol>
+              </details>
+            ) : null}
+          </>
         )}
 
-        {!activePathway ? (
-          <div>
-            <h2>{t('What would help right now?', 'Ni nini unaweza?')}</h2>
-            <p>{t('Choose a pathway. All are anonymous — no account needed.', 'Chagua.')}</p>
-            <div className="pathway-grid">
-              <div
-                className="pathway-card"
-                onClick={() => startPathway('distress')}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => e.key === 'Enter' && startPathway('distress')}
-                aria-label={t('Emotional distress pathway', 'Hofu')}
-              >
-                <h3>{t('Emotional distress', 'Hofu')}</h3>
-                <p>
-                  {t(
-                    'Low mood, anxiety, stress, study pressure, feeling alone.',
-                    'Hofu, ugonjwa.'
-                  )}
-                </p>
-              </div>
-              <div
-                className="pathway-card"
-                onClick={() => startPathway('substance')}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => e.key === 'Enter' && startPathway('substance')}
-                aria-label={t('Substance use pathway', 'Maovu')}
-              >
-                <h3>{t('Substance use', 'Maovu')}</h3>
-                <p>
-                  {t(
-                    'Alcohol, cannabis, medication, or other substances.',
-                    'Mvinyo, bangi.'
-                  )}
-                </p>
-              </div>
-              <div
-                className="pathway-card"
-                onClick={() => startPathway('crisis')}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => e.key === 'Enter' && startPathway('crisis')}
-                aria-label={t('Crisis support pathway', 'Shwari')}
-              >
-                <h3>{t('Crisis support', 'Shwari')}</h3>
-                <p>{t('Immediate help, crisis lines, emergency contacts.', 'msada')}</p>
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div>
-            <button
-              className="btn btn-outline"
-              onClick={() => {
-                setActivePathway(null);
-                setPathwayState(null);
-                setCurrentStep(null);
-                setTransitions([]);
+        {showPrivacy && <PrivacyNotice />}
+        {showAccount && (
+          <Suspense fallback={<p role="status">Opening account options…</p>}>
+            <AccountPanel
+              pathway={activePathway && activePathway !== 'crisis' ? PATHWAYS[activePathway] : undefined}
+              pathwayState={activePathway && activePathway !== 'crisis' ? pathwayState ?? undefined : undefined}
+              onClose={() => setShowAccount(false)}
+              onSaved={() => {
+                setShowAccount(false);
+                void handleEndSession();
               }}
-            >
-              ← {t('Choose another pathway', 'Chagua nengine')}
-            </button>
-            {renderStep()}
-          </div>
+            />
+          </Suspense>
+        )}
+        {showServiceManager && (
+          <Suspense fallback={<p role="status">Opening service directory manager…</p>}>
+            <ServiceDirectoryManager onClose={() => setShowServiceManager(false)} />
+          </Suspense>
         )}
       </main>
 
-      {showPrivacy && (
-        <div className="app" style={{ padding: '2rem 1rem' }}>
-          <button
-            className="btn btn-outline"
-            onClick={() => setShowPrivacy(false)}
-            style={{ marginBottom: '1rem' }}
-          >
-            ← {t('Back', 'Rudi')}
-          </button>
-          <PrivacyNotice />
-        </div>
-      )}
-      {!showPrivacy && (
-        <footer className="footer">
-          AUXILIA — {t('anonymous support navigation for Kenyan university students', 'msada')}
-          {'. '}
-          <button
-            onClick={() => setShowPrivacy(true)}
-            style={{
-              background: 'none',
-              border: 'none',
-              color: '#0f6b6b',
-              cursor: 'pointer',
-              padding: 0,
-              fontSize: 'inherit',
-              textDecoration: 'underline',
-            }}
-          >
-            {t('Privacy', 'Faragha')}
-          </button>{' · '}
-          <a href="#" target="_blank" rel="noopener noreferrer">
-            {t('Not an emergency service', 'Hii si')}
-          </a>
-        </footer>
-      )}
+      <footer className="footer">
+        <span>AUXILIA — AI-assisted support navigation · Not an emergency service.</span>
+        {sessionActive && <button className="end-session" onClick={() => void handleEndSession()}>End session</button>}
+        <button className="privacy-button" onClick={() => setShowPrivacy((show) => !show)}>{showPrivacy ? 'Hide privacy notice' : 'Privacy'}</button>
+        <button className="privacy-button" onClick={() => setShowServiceManager(true)}>Manage service directory</button>
+        <span>Emergency in Kenya: <a href="tel:999">999</a> or <a href="tel:112">112</a>.</span>
+      </footer>
     </div>
   );
 }

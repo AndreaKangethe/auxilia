@@ -18,12 +18,12 @@ export type ConcernCode =
   | 'other';
 
 export type PathwayStep =
-  | { id: string; kind: 'info'; body: string; next: string }
-  | { id: string; kind: 'choice'; prompt: string; options: { label: string; next: string }[] }
-  | { id: string; kind: 'action'; body: string; next: string }
+  | { id: string; kind: 'info'; body: string; bodySw?: string; next: string }
+  | { id: string; kind: 'choice'; prompt: string; promptSw?: string; options: { label: string; labelSw?: string; next: string }[] }
+  | { id: string; kind: 'action'; body: string; bodySw?: string; next: string }
   | { id: string; kind: 'resource'; filter: ResourceFilter; next: string }
-  | { id: string; kind: 'script'; body: string; next: string }
-  | { id: string; kind: 'end'; summary: string };
+  | { id: string; kind: 'script'; body: string; bodySw?: string; whatsappScript?: string; whatsappScriptSw?: string; next: string }
+  | { id: string; kind: 'end'; summary: string; summarySw?: string };
 
 export type ResourceFilter = {
   kinds?: ('counselling' | 'clinic' | 'recovery' | 'crisis' | 'peer')[];
@@ -36,7 +36,7 @@ export type Pathway = {
   title: string;
   category: ConcernCode;
   reviewedBy: string;
-  reviewedAt: string;
+  reviewedAt: string | null;
   crisis: boolean;
   entry: ConcernCode[];
   steps: PathwayStep[];
@@ -73,7 +73,6 @@ export function advance(
   clock: () => number,
 ): EngineResult {
   const transitions: string[] = [];
-  const now = clock();
 
   // If already ended, no further transitions
   if (state.ended) {
@@ -87,6 +86,7 @@ export function advance(
 
   let nextId: string | null = null;
   let ruleId: string;
+  const now = clock();
 
   switch (step.kind) {
     case 'info':
@@ -112,41 +112,51 @@ export function advance(
       break;
     }
 
-    case 'end':
-      state.ended = { kind: 'ended', summary: step.summary, completedAt: now };
+    case 'end': {
+      const nextState: PathwayState = {
+        ...state,
+        ended: { kind: 'ended', summary: step.summary, completedAt: now },
+        audit: [...state.audit, { stepId: step.id, ruleId: `end:${step.id}`, at: now }],
+      };
       ruleId = `end:${step.id}`;
       transitions.push('→ ended');
-      return { state, step, transitions };
+      return { state: nextState, step, transitions };
+    }
   }
 
-  // Record this step as visited/completed before moving on
-  if (!state.visited.includes(step.id)) {
-    state.visited.push(step.id);
-  }
-
-  state.audit.push({ stepId: step.id, ruleId, at: now });
+  const nextState: PathwayState = {
+    ...state,
+    visited: state.visited.includes(step.id) ? state.visited : [...state.visited, step.id],
+    audit: [...state.audit, { stepId: step.id, ruleId, at: now }],
+  };
 
   if (nextId) {
-    state.currentStepId = nextId;
     const nextStep = pathway.steps.find((s) => s.id === nextId);
+    if (!nextStep) {
+      throw new Error(`Step "${nextId}" not found in pathway "${pathway.id}"`);
+    }
 
     // If the destination is an end step, process it immediately so the
     // caller receives a completed plan in a single transition.
-    if (nextStep?.kind === 'end') {
-      state.ended = {
-        kind: 'ended',
-        summary: nextStep.summary,
-        completedAt: now,
+    if (nextStep.kind === 'end') {
+      const endedState: PathwayState = {
+        ...nextState,
+        currentStepId: nextId,
+        ended: { kind: 'ended', summary: nextStep.summary, completedAt: now },
+        audit: [...nextState.audit, { stepId: nextId, ruleId: `end:${nextId}`, at: now }],
       };
-      state.audit.push({ stepId: nextId, ruleId: `end:${nextId}`, at: now });
       transitions.push('→ ended');
-      return { state, step: null, transitions };
+      return { state: endedState, step: null, transitions };
     }
 
-    return { state, step: nextStep ?? null, transitions };
+    return {
+      state: { ...nextState, currentStepId: nextId },
+      step: nextStep,
+      transitions,
+    };
   }
 
-  return { state, step: null, transitions };
+  return { state: nextState, step: null, transitions };
 }
 
 /**

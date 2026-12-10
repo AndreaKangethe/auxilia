@@ -5,17 +5,21 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "prebuild": "node scripts/copy-amplify-outputs.mjs",
     "build": "tsc && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "eval": "tsx eval/run.ts"
+    "eval": "tsx eval/run.ts",
+    "typecheck:backend": "tsc --noEmit -p tsconfig.backend.json"
   },
   "dependencies": {
     "@aws-amplify/backend": "^1.8.0",
     "@aws-amplify/backend-cli": "^1.10.1",
+    "@aws-amplify/ui-react": "^6.15.8",
     "@aws-sdk/client-bedrock-runtime": "^3.600.0",
     "@aws-sdk/client-dynamodb": "^3.1186.0",
     "@aws-sdk/lib-dynamodb": "^3.1186.0",
+    "aws-amplify": "^6.22.2",
     "aws-cdk-lib": "^2.190.0",
     "constructs": "^10.3.0",
     "cookie": "^1.0.0",

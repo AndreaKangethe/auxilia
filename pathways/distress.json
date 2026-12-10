@@ -4,8 +4,8 @@
   "title": "Emotional distress",
   "titleSw": "Umovu wa Msingi",
   "category": "low_mood",
-  "reviewedBy": "AUXILIA product team",
-  "reviewedAt": "2026-12-08",
+  "reviewedBy": "PENDING: qualified counselling reviewer",
+  "reviewedAt": null,
   "crisis": false,
   "entry": ["low_mood", "anxiety_stress", "academic_pressure", "isolation"],
   "steps": [

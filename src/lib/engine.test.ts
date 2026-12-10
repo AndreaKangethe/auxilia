@@ -40,9 +40,11 @@ describe('engine', () => {
 
   it('advances info steps deterministically', () => {
     const state = start(testPathway, clock);
+    const original = JSON.stringify(state);
     const result = advance(testPathway, state, null, clock);
     expect(result.step?.id).toBe('b');
     expect(result.transitions).toContain('→ b');
+    expect(JSON.stringify(state)).toBe(original);
   });
 
   it('advances choice steps based on input', () => {
@@ -102,5 +104,10 @@ describe('engine', () => {
   it('throws on missing step', () => {
     const state = start(testPathway, clock);
     expect(() => advance(testPathway, { ...state, currentStepId: 'missing' }, null, clock)).toThrow();
+  });
+
+  it('throws when a pathway points to a missing step', () => {
+    const invalid = { ...testPathway, steps: [{ id: 'a', kind: 'info' as const, body: 'A', next: 'missing' }] };
+    expect(() => advance(invalid, start(invalid, clock), null, clock)).toThrow(/not found/);
   });
 });

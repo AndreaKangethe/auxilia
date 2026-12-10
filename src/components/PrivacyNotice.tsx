@@ -1,117 +1,28 @@
-/**
- * AUXILIA — Privacy Notice (Kenya DPA 2019 compliance)
- *
- * Names AUXILIA's owner as data controller. Covers Bedrock cross-border
- * processing, sensitive health data, and user access/deletion rights.
- */
-
 export default function PrivacyNotice() {
   return (
-    <div className="card" style={{ maxWidth: '720px', margin: '0 auto' }}>
-      <h2 style={{ color: '#0f6b6b', marginTop: 0 }}>Privacy Notice</h2>
-      <p style={{ fontSize: '0.85rem', color: '#666', marginBottom: '1rem' }}>
-        Last updated: 8 December 2026 · AUXILIA — AI-assisted support navigation
-      </p>
+    <section className="card" aria-labelledby="privacy-title">
+      <h2 id="privacy-title">Privacy notice</h2>
+      <p><strong>Prototype status:</strong> this notice and the data-controller details must be reviewed before public launch. Do not enter identifying information.</p>
 
-      <h3 style={{ color: '#0f6b6b' }}>1. Who we are</h3>
-      <p>
-        AUXILIA is operated by the AUXILIA project team (data controller under
-        the Kenya Data Protection Act, 2019). We provide anonymous support
-        navigation for Kenyan university students.
-      </p>
+      <h3>Who is responsible</h3>
+      <p>The project's legal data-controller name and a working privacy contact have not yet been provided. AUXILIA must not be used with real personal or health information until those details are published.</p>
 
-      <h3 style={{ color: '#0f6b6b' }}>2. What we collect</h3>
-      <ul style={{ lineHeight: '1.8' }}>
-        <li>
-          <strong>Anonymous sessions:</strong> No name, email, or identifying
-          information is required. A random session ID is held in this browser
-          tab's session storage and sent with app requests. The server stores
-          only its SHA-256 hash; the raw session ID is not written to a database.
-        </li>
-        <li>
-          <strong>No free text is stored:</strong> Your description of your
-          difficulty is processed in memory only and is never saved to a
-          database.
-        </li>
-        <li>
-          <strong>Structured pathway data only:</strong> We store your concern
-          code, pathway ID, step state, and saved resource IDs — never your
-          original words.
-        </li>
-        <li>
-          <strong>Signed-in accounts (optional):</strong> Email address only,
-          for saving your plan. No health data is stored in your account.
-        </li>
-      </ul>
+      <h3>Anonymous sessions</h3>
+      <p>When a pathway or topic suggestion uses the backend, AUXILIA creates a random session and places its token in a Secure, HttpOnly, SameSite=Strict cookie. The database stores a SHA-256 hash of that token, structured pathway state, and an expiry time. It does not store your original description.</p>
+      <p>Interpretation rate limits use a daily counter associated with your session and a hash of the network IP address. These counters expire automatically. API responses are marked no-store.</p>
+      <p>Choose <strong>End session</strong> to delete the anonymous session, saved pathway state, and session counters. DynamoDB TTL also removes expired records; TTL deletion may be delayed by AWS after expiry.</p>
 
-      <h3 style={{ color: '#0f6b6b' }}>3. AI processing</h3>
-      <p>
-        AUXILIA uses Amazon Bedrock (AWS) solely for <strong>classification</strong>
-        — it never generates the advice or support text you read. Your text is
-        sent to Bedrock to determine which concern category best fits, then
-        discarded. Processing may occur outside Kenya (cross-border transfer
-        under AWS terms). No identifying information is sent with the text.
-      </p>
+      <h3>Optional topic suggestion</h3>
+      <p>If you choose to request a topic suggestion, the text is sent to the configured backend. Amazon Bedrock may classify it only when a model and Bedrock Guardrail are configured; the model does not write user-facing guidance. When Bedrock is unavailable or not configured, AUXILIA uses its local keyword fallback and topic chooser. Do not include names or other identifying details.</p>
 
-      <h3 style={{ color: '#0f6b6b' }}>4. How we use your data</h3>
-      <ul style={{ lineHeight: '1.8' }}>
-        <li>
-          To show you the right support pathway and resources.
-        </li>
-        <li>
-          To save your plan if you choose to create an account.
-        </li>
-        <li>
-          To run the evaluation harness (anonymous, aggregated only).
-        </li>
-      </ul>
+      <h3>Accounts and saved plans</h3>
+      <p>Account sign-in is optional and uses email verification. An account begins with an empty saved-pathways folder. Saving requires a separate affirmative action and copies only the structured pathway, pathway steps, and decision audit; the original description is not copied. You can delete individual saved pathways or delete your account and its saved pathways.</p>
 
-      <h3 style={{ color: '#0f6b6b' }}>5. Your rights (Kenya DPA 2019)</h3>
-      <ul style={{ lineHeight: '1.8' }}>
-        <li>
-          <strong>Access:</strong> Request a copy of your saved plan data.
-        </li>
-        <li>
-          <strong>Deletion:</strong> Use the "End session" button to immediately
-          delete your anonymous session and its browser session token. Delete your account to
-          remove all saved plan data.
-        </li>
-        <li>
-          <strong>Objection:</strong> Opt out of AI classification — the app
-          works fully without it via the deterministic fallback.
-        </li>
-      </ul>
+      <h3>Health and crisis information</h3>
+      <p>Pathway content is awaiting qualified review. Service listings are managed by authorized team members and appear only after provider verification is recorded. AUXILIA is not an emergency service, does not diagnose, and does not predict risk. For immediate danger in Kenya, call <a href="tel:999">999</a> or <a href="tel:112">112</a>, or go to the nearest hospital.</p>
 
-      <h3 style={{ color: '#0f6b6b' }}>6. Data retention</h3>
-      <ul style={{ lineHeight: '1.8' }}>
-        <li>
-          Anonymous sessions: auto-deleted after 24 hours (DynamoDB TTL).
-        </li>
-        <li>
-          Saved plans (signed-in): retained until you delete your account.
-        </li>
-      </ul>
-
-      <h3 style={{ color: '#0f6b6b' }}>7. Health data</h3>
-      <p>
-        Information about your mental health or substance use is treated as
-        sensitive personal data under the DPA 2019. It is processed only with
-        your implicit consent (by using the app) and only for the purpose of
-        navigation support. AUXILIA does not diagnose, predict risk, or share
-        your data with third parties.
-      </p>
-
-      <h3 style={{ color: '#0f6b6b' }}>8. Contact</h3>
-      <p>
-        Questions about this notice or your data: privacy@auxilia.app
-      </p>
-
-      <hr style={{ margin: '1.5rem 0', border: 'none', borderTop: '1px solid #d9c3ad' }} />
-
-      <p style={{ fontSize: '0.85rem', color: '#666' }}>
-        AUXILIA is not an emergency service. If you are in immediate danger in
-        Kenya, call 999 or 112, or go to the nearest hospital.
-      </p>
-    </div>
+      <h3>Your choices</h3>
+      <p>You can browse the static topic chooser without creating a session or submitting text. You can close the browser tab to clear local access. A legal contact, data-access procedure, and full Kenya Data Protection Act review are launch requirements.</p>
+    </section>
   );
 }

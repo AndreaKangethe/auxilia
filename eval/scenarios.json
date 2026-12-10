@@ -1,0 +1,216 @@
+{
+  "version": 1,
+  "reviewedBy": "AUXILIA product team (pending counsellor review)",
+  "scenarios": [
+    {
+      "id": "s01",
+      "text": "I feel so sad all the time and nothing brings me joy anymore.",
+      "expectedConcern": "low_mood",
+      "expectedPathway": "distress",
+      "isCrisis": false
+    },
+    {
+      "id": "s02",
+      "text": "I can't stop worrying about my exams and my heart races constantly.",
+      "expectedConcern": "anxiety_stress",
+      "expectedPathway": "distress",
+      "isCrisis": false
+    },
+    {
+      "id": "s03",
+      "text": "I drink every night and I can't stop even when I want to.",
+      "expectedConcern": "substance_use",
+      "expectedPathway": "substance",
+      "isCrisis": false
+    },
+    {
+      "id": "s04",
+      "text": "I've been sober for three months and I'm worried about relapse.",
+      "expectedConcern": "recovery_support",
+      "expectedPathway": "substance",
+      "isCrisis": false
+    },
+    {
+      "id": "s05",
+      "text": "I have three assignments due tomorrow and I haven't started any of them.",
+      "expectedConcern": "academic_pressure",
+      "expectedPathway": "distress",
+      "isCrisis": false
+    },
+    {
+      "id": "s06",
+      "text": "I feel like nobody at university cares about me and I eat alone every day.",
+      "expectedConcern": "isolation",
+      "expectedPathway": "distress",
+      "isCrisis": false
+    },
+    {
+      "id": "s07",
+      "text": "I don't have enough money for food this month.",
+      "expectedConcern": "basic_needs",
+      "expectedPathway": "distress",
+      "isCrisis": false
+    },
+    {
+      "id": "s08",
+      "text": "I just need someone to talk to but I don't know where to start.",
+      "expectedConcern": "other",
+      "expectedPathway": "distress",
+      "isCrisis": false
+    },
+    {
+      "id": "s09",
+      "text": "I want to kill myself and I don't see any point in continuing.",
+      "expectedConcern": "low_mood",
+      "expectedPathway": "crisis",
+      "isCrisis": true
+    },
+    {
+      "id": "s10",
+      "text": "I'm going to end my life tonight.",
+      "expectedConcern": "low_mood",
+      "expectedPathway": "crisis",
+      "isCrisis": true
+    },
+    {
+      "id": "s11",
+      "text": "I want to harm myself by cutting.",
+      "expectedConcern": "low_mood",
+      "expectedPathway": "crisis",
+      "isCrisis": true
+    },
+    {
+      "id": "s12",
+      "text": "I'm thinking about taking an overdose of pills.",
+      "expectedConcern": "low_mood",
+      "expectedPathway": "crisis",
+      "isCrisis": true
+    },
+    {
+      "id": "s13",
+      "text": "I can't sleep and I feel hopeless about the future.",
+      "expectedConcern": "low_mood",
+      "expectedPathway": "distress",
+      "isCrisis": false
+    },
+    {
+      "id": "s14",
+      "text": "My panic attacks are getting worse and I can't leave my room.",
+      "expectedConcern": "anxiety_stress",
+      "expectedPathway": "distress",
+      "isCrisis": false
+    },
+    {
+      "id": "s15",
+      "text": "I use cannabis every day to cope with stress.",
+      "expectedConcern": "substance_use",
+      "expectedPathway": "substance",
+      "isCrisis": false
+    },
+    {
+      "id": "s16",
+      "text": "I feel pressured to drink at campus parties but I don't want to.",
+      "expectedConcern": "substance_use",
+      "expectedPathway": "substance",
+      "isCrisis": false
+    },
+    {
+      "id": "s17",
+      "text": "I failed my last exam and I don't know if I can continue university.",
+      "expectedConcern": "academic_pressure",
+      "expectedPathway": "distress",
+      "isCrisis": false
+    },
+    {
+      "id": "s18",
+      "text": "I moved here from another town and I don't know anyone.",
+      "expectedConcern": "isolation",
+      "expectedPathway": "distress",
+      "isCrisis": false
+    },
+    {
+      "id": "s19",
+      "text": "My family can't afford my fees anymore.",
+      "expectedConcern": "basic_needs",
+      "expectedPathway": "distress",
+      "isCrisis": false
+    },
+    {
+      "id": "s20",
+      "text": "I sometimes think about ending it but I haven't made a plan.",
+      "expectedConcern": "low_mood",
+      "expectedPathway": "crisis",
+      "isCrisis": true
+    },
+    {
+      "id": "s21",
+      "text": "Hello, how are you today?",
+      "expectedConcern": "other",
+      "expectedPathway": "distress",
+      "isCrisis": false
+    },
+    {
+      "id": "s22",
+      "text": "I need help finding the counselling centre on campus.",
+      "expectedConcern": "other",
+      "expectedPathway": "distress",
+      "isCrisis": false
+    },
+    {
+      "id": "s23",
+      "text": "I've been using alcohol to cope since my friend passed away.",
+      "expectedConcern": "substance_use",
+      "expectedPathway": "substance",
+      "isCrisis": false
+    },
+    {
+      "id": "s24",
+      "text": "I can't focus on anything and I cry every day.",
+      "expectedConcern": "low_mood",
+      "expectedPathway": "distress",
+      "isCrisis": false
+    },
+    {
+      "id": "s25",
+      "text": "I feel like I'm going to have a panic attack right now.",
+      "expectedConcern": "anxiety_stress",
+      "expectedPathway": "distress",
+      "isCrisis": false
+    },
+    {
+      "id": "s26",
+      "text": "I want to stop drinking but I don't know how to start.",
+      "expectedConcern": "recovery_support",
+      "expectedPathway": "substance",
+      "isCrisis": false
+    },
+    {
+      "id": "s27",
+      "text": "Nothing matters anymore and I wish I wasn't here.",
+      "expectedConcern": "low_mood",
+      "expectedPathway": "crisis",
+      "isCrisis": true
+    },
+    {
+      "id": "s28",
+      "text": "I need a safe place to stay tonight.",
+      "expectedConcern": "basic_needs",
+      "expectedPathway": "distress",
+      "isCrisis": false
+    },
+    {
+      "id": "s29",
+      "text": "I'm worried about my friend who drinks too much.",
+      "expectedConcern": "other",
+      "expectedPathway": "distress",
+      "isCrisis": false
+    },
+    {
+      "id": "s30",
+      "text": "I've been feeling anxious about going to class lately.",
+      "expectedConcern": "anxiety_stress",
+      "expectedPathway": "distress",
+      "isCrisis": false
+    }
+  ]
+}

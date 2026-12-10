@@ -10,7 +10,7 @@
  * ServiceResource: read-only to authenticated users, written by the team.
  */
 
-import { a, defineData } from '@aws-amplify/backend';
+import { a, defineData, type ClientSchema } from '@aws-amplify/backend';
 
 export const schema = a.schema({
   SupportPlan: a
@@ -27,17 +27,24 @@ export const schema = a.schema({
     .model({
       name: a.string().required(),
       kind: a.enum(['counselling', 'clinic', 'recovery', 'crisis', 'peer']),
-      campus: a.string(),
-      hours: a.string(),
-      phone: a.string(),
-      url: a.string(),
+      campus: a.string().required(),
+      hours: a.string().required(),
+      phone: a.string().required(),
+      whatsapp: a.string(),
+      url: a.string().required(),
       verificationSource: a.string().required(), // URL where the team verified
-      verifiedAt: a.date().required(),
+      verifiedAt: a.date(),
+      verificationStatus: a.enum(['pending', 'verified']),
       active: a.boolean().required(),
     })
-    .authorization((allow) => [allow.authenticated().to(['read'])]),
+    .authorization((allow) => [
+      allow.authenticated().to(['read']),
+      allow.group('ServiceManagers').to(['create', 'update', 'delete']),
+    ]),
 });
 
 export const data = defineData({
   schema,
 });
+
+export type Schema = ClientSchema<typeof schema>;

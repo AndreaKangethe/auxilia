@@ -6,17 +6,14 @@
  * - Signed in → Cognito JWT → AppSync via Amplify Data
  *
  * Anonymous traffic never touches AppSync — no allow.guest() rules on
- * sensitive models. A random session token is held in browser session storage;
+ * sensitive models. A random session token is held in a Secure, HttpOnly cookie;
  * only its SHA-256 hash is persisted in DynamoDB.
  */
 
 import { defineBackend } from '@aws-amplify/backend';
 import { auth } from './auth/resource';
 import { data } from './data/resource';
-
-import { sessionFunction } from './functions/session-construct';
-import { interpretFunction } from './functions/interpret-construct';
-import { planFunction } from './functions/plan-construct';
+import { apiFunction } from './functions/api-construct';
 
 import {
   Table,
@@ -25,28 +22,30 @@ import {
 } from 'aws-cdk-lib/aws-dynamodb';
 import { Duration } from 'aws-cdk-lib';
 import { Effect, PolicyStatement } from 'aws-cdk-lib/aws-iam';
-import { CorsHttpMethod, HttpApi, HttpMethod } from 'aws-cdk-lib/aws-apigatewayv2';
-import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
+import { FunctionUrlAuthType, HttpMethod } from 'aws-cdk-lib/aws-lambda';
+import { CfnUserPoolGroup } from 'aws-cdk-lib/aws-cognito';
 
 const backend = defineBackend({
   auth,
   data,
-  sessionFunction,
-  interpretFunction,
-  planFunction,
+  apiFunction,
 });
 
-const sessionLambda = backend.sessionFunction.resources.lambda;
-const interpretLambda = backend.interpretFunction.resources.lambda;
-const planLambda = backend.planFunction.resources.lambda;
+const apiLambda = backend.apiFunction.resources.lambda;
 
-// CDK scope for raw resources (Amplify Gen 2 backend exposes the stack via `backend.stack`)
 const stack = backend.stack;
+new CfnUserPoolGroup(stack, 'ServiceManagersUserPoolGroup', {
+  userPoolId: backend.auth.resources.cfnResources.cfnUserPool.ref,
+  groupName: 'ServiceManagers',
+  description: 'Trusted staff who curate provider-verified service directory entries.',
+});
 
-// --- Anonymous DynamoDB tables (spec §6: TTL, no free text) ---
+const appOrigin = process.env.APP_ORIGIN;
+if (!appOrigin || !/^https:\/\/[^/]+$/.test(appOrigin)) {
+  throw new Error('Set APP_ORIGIN to the exact HTTPS Amplify Hosting origin before deploying.');
+}
 
 const sessionsTable = new Table(stack, 'AnonymousSessionsTable', {
-  tableName: 'auxilia-sessions',
   partitionKey: { name: 'sessionHash', type: AttributeType.STRING },
   billingMode: BillingMode.PAY_PER_REQUEST,
   pointInTimeRecovery: false,
@@ -54,7 +53,6 @@ const sessionsTable = new Table(stack, 'AnonymousSessionsTable', {
 });
 
 const interpretationsTable = new Table(stack, 'InterpretationsTable', {
-  tableName: 'auxilia-interpretations',
   partitionKey: { name: 'sessionHash', type: AttributeType.STRING },
   sortKey: { name: 'kind', type: AttributeType.STRING },
   billingMode: BillingMode.PAY_PER_REQUEST,
@@ -62,69 +60,50 @@ const interpretationsTable = new Table(stack, 'InterpretationsTable', {
 });
 
 const plansTable = new Table(stack, 'AnonymousPlansTable', {
-  tableName: 'auxilia-plans',
   partitionKey: { name: 'sessionHash', type: AttributeType.STRING },
   billingMode: BillingMode.PAY_PER_REQUEST,
   timeToLiveAttribute: 'ttl',
 });
+const servicesTable = backend.data.resources.tables.ServiceResource;
 
 const bedrockModelId = process.env.BEDROCK_MODEL_ID ?? 'amazon.nova-micro-v1';
+sessionsTable.grantReadWriteData(apiLambda);
+interpretationsTable.grantReadWriteData(apiLambda);
+plansTable.grantReadWriteData(apiLambda);
+servicesTable.grantReadData(apiLambda);
 
-// --- Grant Lambda functions access to tables ---
+backend.apiFunction.addEnvironment('APP_ORIGIN', appOrigin);
+backend.apiFunction.addEnvironment('SESSIONS_TABLE_NAME', sessionsTable.tableName);
+backend.apiFunction.addEnvironment('INTERPRETATIONS_TABLE_NAME', interpretationsTable.tableName);
+backend.apiFunction.addEnvironment('PLANS_TABLE_NAME', plansTable.tableName);
+backend.apiFunction.addEnvironment('SERVICES_TABLE_NAME', servicesTable.tableName);
+backend.apiFunction.addEnvironment('BEDROCK_MODEL_ID', bedrockModelId);
+backend.apiFunction.addEnvironment('BEDROCK_GUARDRAIL_ID', process.env.BEDROCK_GUARDRAIL_ID ?? '');
+backend.apiFunction.addEnvironment('BEDROCK_GUARDRAIL_VERSION', process.env.BEDROCK_GUARDRAIL_VERSION ?? '');
 
-sessionsTable.grantReadWriteData(sessionLambda);
-sessionsTable.grantReadData(planLambda);
-
-interpretationsTable.grantReadWriteData(interpretLambda);
-
-plansTable.grantReadWriteData(planLambda);
-
-// --- Bedrock access for interpret function ---
-
-interpretLambda.addToRolePolicy(
-  new PolicyStatement({
+if (process.env.BEDROCK_GUARDRAIL_ID && process.env.BEDROCK_GUARDRAIL_VERSION) {
+  const region = process.env.AWS_REGION ?? 'us-east-1';
+  apiLambda.addToRolePolicy(new PolicyStatement({
     effect: Effect.ALLOW,
-    actions: ['bedrock:InvokeModel', 'bedrock:Converse'],
-    resources: [`arn:aws:bedrock:${process.env.AWS_REGION ?? 'us-east-1'}::foundation-model/${bedrockModelId}`],
-  })
-);
+    actions: ['bedrock:InvokeModel', 'bedrock:Converse', 'bedrock:ApplyGuardrail'],
+    resources: [
+      `arn:aws:bedrock:${region}::foundation-model/${bedrockModelId}`,
+      `arn:aws:bedrock:${region}:${stack.account}:guardrail/${process.env.BEDROCK_GUARDRAIL_ID}`,
+    ],
+  }));
+}
 
-// --- Environment variables ---
-
-backend.sessionFunction.addEnvironment('SESSIONS_TABLE_NAME', sessionsTable.tableName);
-
-backend.interpretFunction.addEnvironment('SESSIONS_TABLE_NAME', sessionsTable.tableName);
-backend.interpretFunction.addEnvironment('INTERPRETATIONS_TABLE_NAME', interpretationsTable.tableName);
-backend.interpretFunction.addEnvironment('BEDROCK_MODEL_ID', bedrockModelId);
-
-backend.planFunction.addEnvironment('SESSIONS_TABLE_NAME', sessionsTable.tableName);
-backend.planFunction.addEnvironment('PLANS_TABLE_NAME', plansTable.tableName);
-
-// One browser-facing origin keeps the anonymous session token usable across
-// all three routes. API Gateway handles CORS preflight.
-const api = new HttpApi(stack, 'AuxiliaHttpApi', {
-  corsPreflight: {
-    allowOrigins: ['*'],
-    allowMethods: [CorsHttpMethod.POST],
-    allowHeaders: ['content-type'],
-    allowCredentials: false,
+const functionUrl = apiLambda.addFunctionUrl({
+  authType: FunctionUrlAuthType.NONE,
+  cors: {
+    allowedOrigins: [appOrigin],
+    allowedMethods: [HttpMethod.GET, HttpMethod.POST],
+    allowedHeaders: ['content-type'],
+    allowCredentials: true,
     maxAge: Duration.hours(1),
-  },
-  defaultRouteSettings: {
-    throttlingBurstLimit: 20,
-    throttlingRateLimit: 10,
   },
 });
 
-const sessionIntegration = new HttpLambdaIntegration('SessionIntegration', sessionLambda);
-const interpretIntegration = new HttpLambdaIntegration('InterpretIntegration', interpretLambda);
-const planIntegration = new HttpLambdaIntegration('PlanIntegration', planLambda);
-
-api.addRoutes({ path: '/api/session', methods: [HttpMethod.POST], integration: sessionIntegration });
-api.addRoutes({ path: '/api/session/end', methods: [HttpMethod.POST], integration: sessionIntegration });
-api.addRoutes({ path: '/api/interpret', methods: [HttpMethod.POST], integration: interpretIntegration });
-api.addRoutes({ path: '/api/plan', methods: [HttpMethod.POST], integration: planIntegration });
-
-backend.addOutput({ custom: { apiUrl: api.apiEndpoint } });
+backend.addOutput({ custom: { apiUrl: functionUrl.url } });
 
 export { backend };

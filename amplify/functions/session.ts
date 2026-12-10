@@ -1,145 +1,102 @@
-/**
- * AUXILIA anonymous session Lambda (API Gateway HTTP API).
- *
- * POST /api/session       → create or restore an anonymous session
- * POST /api/session/end   → delete the anonymous session
- *
- * The client keeps the session token in sessionStorage. At rest: SHA-256 of
- * the token as DynamoDB key, never the raw session ID.
- * No free text stored. TTL via expiresAt.
- */
-
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import {
   DeleteCommand,
   DynamoDBDocumentClient,
-  PutCommand,
   GetCommand,
+  PutCommand,
+  QueryCommand,
 } from '@aws-sdk/lib-dynamodb';
 import { createHash, randomBytes } from 'crypto';
+import { jsonResponse, noStoreResponse, sessionFromRequest } from './lib/http';
 
-const client = new DynamoDBClient({});
-const doc = DynamoDBDocumentClient.from(client);
+const doc = DynamoDBDocumentClient.from(new DynamoDBClient({}));
+const sessionsTable = process.env.SESSIONS_TABLE_NAME!;
+const plansTable = process.env.PLANS_TABLE_NAME!;
+const interpretationsTable = process.env.INTERPRETATIONS_TABLE_NAME!;
+const ttlSeconds = 24 * 60 * 60;
+const sessionCookie = (id: string, maxAge = ttlSeconds) =>
+  `auxilia_sid=${id}; Max-Age=${maxAge}; Path=/api; HttpOnly; Secure; SameSite=Strict`;
 
-const TABLE_NAME = process.env.SESSIONS_TABLE_NAME!;
-const SESSION_TTL_SECONDS = 24 * 60 * 60; // 24 hours
-
-interface Request {
-  action: 'create' | 'end';
-  sessionId?: string;
-}
-
-interface Response {
-  statusCode: number;
-  headers: Record<string, string>;
-  body: string;
-}
-
-function noStoreHeaders(extra: Record<string, string> = {}): Record<string, string> {
-  return {
-    'Cache-Control': 'no-store',
-    ...extra,
-  };
-}
-
-export const handler = async (event: any): Promise<Response> => {
-  const headers = noStoreHeaders();
-
-  // CORS preflight
-  if (event.requestContext.http.method === 'OPTIONS') {
-    return { statusCode: 204, headers, body: '' };
+export const handler = async (event: any) => {
+  if (event.requestContext?.http?.method !== 'POST') {
+    return noStoreResponse(405, JSON.stringify({ error: 'Method not allowed' }));
   }
 
-  if (event.requestContext.http.method !== 'POST') {
-    return {
-      statusCode: 405,
-      headers,
-      body: JSON.stringify({ error: 'Method not allowed' }),
-    };
-  }
-
-  let body: Request;
+  let body: { action?: string };
   try {
-    body = JSON.parse(event.body || '{}') as Request;
+    const parsed: unknown = JSON.parse(event.body || '{}');
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return jsonResponse(400, { error: 'Invalid request body' });
+    }
+    body = parsed as { action?: string };
   } catch {
-    return { statusCode: 400, headers, body: JSON.stringify({ error: 'Invalid JSON' }) };
+    return jsonResponse(400, { error: 'Invalid JSON' });
   }
 
-  try {
-    if (body.action === 'create') {
-      // If a valid session already exists, return it (idempotent)
-      if (body.sessionId) {
-        const existing = await doc.send(
-          new GetCommand({
-            TableName: TABLE_NAME,
-            Key: { sessionHash: createHash('sha256').update(body.sessionId).digest('hex') },
-          }),
-        );
-        if (existing.Item) {
-          return {
-            statusCode: 200,
-            headers,
-            body: JSON.stringify({ sessionId: body.sessionId, message: 'Session restored' }),
-          };
-        }
-      }
-
-      // Create new anonymous session
-      const sessionId = randomBytes(16).toString('hex'); // 128-bit random
-      const sessionHash = createHash('sha256').update(sessionId).digest('hex');
-      const expiresAt = Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS;
-
-      await doc.send(
-        new PutCommand({
-          TableName: TABLE_NAME,
-          Item: {
-            sessionHash,
-            createdAt: Math.floor(Date.now() / 1000),
-            expiresAt,
-            // Only structured fields — no free text
-            concernCode: null,
-            pathwayId: null,
-            stepState: null,
-          },
-        }),
-      );
-
-      return {
-        statusCode: 201,
-        headers,
-        body: JSON.stringify({ sessionId, message: 'Anonymous session created' }),
-      };
+  if (event.rawPath === '/api/session/end' || body.action === 'end') {
+    const session = sessionFromRequest(event);
+    if (session) {
+      await Promise.all([
+        doc.send(new DeleteCommand({ TableName: sessionsTable, Key: { sessionHash: session.hash } })),
+        doc.send(new DeleteCommand({ TableName: plansTable, Key: { sessionHash: session.hash } })),
+        deleteInterpretationCounters(session.hash),
+      ]);
     }
-
-    if (body.action === 'end') {
-      const sessionId = body.sessionId;
-      if (sessionId) {
-        await doc.send(
-          new DeleteCommand({
-            TableName: TABLE_NAME,
-            Key: { sessionHash: createHash('sha256').update(sessionId).digest('hex') },
-          }),
-        );
-      }
-
-      return {
-        statusCode: 200,
-        headers,
-        body: JSON.stringify({ message: 'Session ended' }),
-      };
-    }
-
-    return {
-      statusCode: 400,
-      headers,
-      body: JSON.stringify({ error: 'Invalid action' }),
-    };
-  } catch (err) {
-    console.error('Session error:', err);
-    return {
-      statusCode: 500,
-      headers,
-      body: JSON.stringify({ error: 'Internal server error' }),
-    };
+    return jsonResponse(200, { message: 'Session ended' }, [sessionCookie('', 0)]);
   }
+
+  if (body.action !== 'create') return jsonResponse(400, { error: 'Invalid action' });
+
+  const existing = sessionFromRequest(event);
+  if (existing) {
+    const result = await doc.send(new GetCommand({
+      TableName: sessionsTable,
+      Key: { sessionHash: existing.hash },
+      ConsistentRead: true,
+    }));
+    const expiresAt = result.Item?.expiresAt as number | undefined;
+    if (expiresAt && expiresAt > Math.floor(Date.now() / 1000)) {
+      return jsonResponse(200, { message: 'Session active' });
+    }
+  }
+
+  const id = randomBytes(16).toString('hex');
+  const sessionHash = sessionFromId(id);
+  const now = Math.floor(Date.now() / 1000);
+  await doc.send(new PutCommand({
+    TableName: sessionsTable,
+    Item: {
+      sessionHash,
+      createdAt: now,
+      expiresAt: now + ttlSeconds,
+      concernCode: null,
+      pathwayId: null,
+      stepState: null,
+    },
+  }));
+  return jsonResponse(201, { message: 'Anonymous session created' }, [sessionCookie(id)]);
 };
+
+async function deleteInterpretationCounters(sessionHash: string) {
+  let lastKey: Record<string, unknown> | undefined;
+  do {
+    const page = await doc.send(new QueryCommand({
+      TableName: interpretationsTable,
+      KeyConditionExpression: '#sessionHash = :sessionHash',
+      ExpressionAttributeNames: { '#sessionHash': 'sessionHash' },
+      ExpressionAttributeValues: { ':sessionHash': sessionHash },
+      ...(lastKey ? { ExclusiveStartKey: lastKey } : {}),
+    }));
+    await Promise.all((page.Items ?? []).map((item) =>
+      doc.send(new DeleteCommand({
+        TableName: interpretationsTable,
+        Key: { sessionHash, kind: item.kind },
+      })),
+    ));
+    lastKey = page.LastEvaluatedKey;
+  } while (lastKey);
+}
+
+function sessionFromId(id: string) {
+  return createHash('sha256').update(id).digest('hex');
+}

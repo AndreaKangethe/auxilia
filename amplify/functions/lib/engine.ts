@@ -36,7 +36,7 @@ export type Pathway = {
   title: string;
   category: ConcernCode;
   reviewedBy: string;
-  reviewedAt: string;
+  reviewedAt: string | null;
   crisis: boolean;
   entry: ConcernCode[];
   steps: PathwayStep[];

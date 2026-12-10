@@ -4,8 +4,8 @@
   "title": "Substance use",
   "titleSw": "Matumizi ya Maovu",
   "category": "substance_use",
-  "reviewedBy": "AUXILIA product team",
-  "reviewedAt": "2026-12-08",
+  "reviewedBy": "PENDING: qualified counselling reviewer",
+  "reviewedAt": null,
   "crisis": false,
   "entry": ["substance_use", "recovery_support"],
   "steps": [

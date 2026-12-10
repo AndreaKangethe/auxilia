@@ -106,12 +106,38 @@ export function validateClassification(raw: string): ClassificationOutput {
     }
     // Low confidence → topic chooser fallback per contract rule 3
     if (result.data.confidence === 'low') {
-      return { ...result.data, confidence: 'low' };
+      return { concern: 'other', possibleCrisis: result.data.possibleCrisis, confidence: 'low' };
     }
     return result.data;
   } catch {
     return { concern: 'other', possibleCrisis: false, confidence: 'low' };
   }
+}
+
+export function classifyLocally(text: string): ClassificationOutput {
+  const lower = text.toLowerCase();
+  const possibleCrisis = deterministicCrisisScreen(text);
+  if (possibleCrisis) {
+    return { concern: 'low_mood', possibleCrisis: true, confidence: 'high' };
+  }
+  if (/\bworried about (my |a )?friend\b/.test(lower)) {
+    return { concern: 'other', possibleCrisis: false, confidence: 'low' };
+  }
+  const patterns: [ClassificationOutput['concern'], RegExp][] = [
+    ['recovery_support', /\b(sober|relapse|quit|stop drinking|recovery)\b/],
+    ['substance_use', /\b(drink|drinking|alcohol|cannabis|marijuana|substance|drug use)\b/],
+    ['anxiety_stress', /\b(anxious|anxiety|worry|worried|panic|overwhelmed|stress)\b/],
+    ['academic_pressure', /\b(exam|assignment|study|studies|deadline|class|university)\b/],
+    ['basic_needs', /\b(money|food|fees|housing|shelter|safe place)\b/],
+    ['isolation', /\b(alone|lonely|isolated|nobody|no one)\b/],
+    ['low_mood', /\b(sad|hopeless|cry|depressed|low mood|nothing matters)\b/],
+  ];
+  const match = patterns.find(([, pattern]) => pattern.test(lower));
+  return {
+    concern: match?.[0] ?? 'other',
+    possibleCrisis: false,
+    confidence: match ? 'medium' : 'low',
+  };
 }
 
 /**

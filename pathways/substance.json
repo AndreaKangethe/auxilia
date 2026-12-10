@@ -1,0 +1,82 @@
+{
+  "id": "substance",
+  "version": 2,
+  "title": "Substance use",
+  "titleSw": "Matumizi ya Maovu",
+  "category": "substance_use",
+  "reviewedBy": "AUXILIA product team",
+  "reviewedAt": "2026-12-08",
+  "crisis": false,
+  "entry": ["substance_use", "recovery_support"],
+  "steps": [
+    {
+      "id": "acknowledge",
+      "kind": "info",
+      "body": "You don't have to explain it perfectly. Asking about your use is already a step — and support exists without judgment.",
+      "bodySw": "Haujataki kuelezea. Kuwa na utafiti wa matumizi yako ni hatua ya kwanza — na msaada ukiwa na huru.",
+      "next": "name-it"
+    },
+    {
+      "id": "name-it",
+      "kind": "choice",
+      "prompt": "Which substance is most involved for you right now?",
+      "promptSw": "Gani ni muhimu zaidi kwako sasa?",
+      "options": [
+        { "label": "Alcohol", "next": "alcohol-info", "labelSw": "Mvinyo" },
+        { "label": "Cannabis", "next": "cannabis-info", "labelSw": "Bangi" },
+        { "label": "Prescription medication not as directed", "next": "medication-info", "labelSw": "Dawa ya matibabu si kama ilivyotumwa" },
+        { "label": "Something else", "next": "other-substance-info", "labelSw": "Nengine" }
+      ],
+      "next": "other-substance-info"
+    },
+    {
+      "id": "alcohol-info",
+      "kind": "info",
+      "body": "If alcohol is affecting your sleep, studies, or relationships, cutting back gradually can help. You don't have to stop everything at once.",
+      "bodySw": "Kama mvinyo inategemeza malipo, mafunzo, au mawasiliano, kuongeza pole pole unaweza",
+      "next": "resources"
+    },
+    {
+      "id": "cannabis-info",
+      "kind": "info",
+      "body": "Cannabis can affect motivation, memory, and mood — especially with daily use. Noticing the pattern is the first step toward change.",
+      "bodySw": "Bangi inaweza kuwa na matumizi, maumbile, na hofu — hasa wakati wa siku. Kuona mwelekeo ni hatua ya kwanza.",
+      "next": "resources"
+    },
+    {
+      "id": "medication-info",
+      "kind": "info",
+      "body": "Taking prescription medication differently than prescribed can be risky. Speak with a clinician before making changes — don't stop abruptly on your own.",
+      "bodySw": "Kutumia dawa ya matibabu tofauti na ilivyoelezwa ni hatari. Angalia na muuguzi kabla ya kubadilisha — usiache haraka.",
+      "next": "resources"
+    },
+    {
+      "id": "other-substance-info",
+      "kind": "info",
+      "body": "Whatever the substance, you deserve support without shame or judgment. Services exist to help you set your own goals.",
+      "bodySw": "Kwa nani dawa, unahakika kuwa na msaada bila hofu au dhambi. Huduma zipo ili kuwa na malengo yako.",
+      "next": "resources"
+    },
+    {
+      "id": "resources",
+      "kind": "resource",
+      "filter": { "kinds": ["recovery", "counselling"] },
+      "next": "script"
+    },
+    {
+      "id": "script",
+      "kind": "script",
+      "body": "When you're ready to reach out, you could say: \"I want to talk about my alcohol or drug use and what support is available. I'm not looking for judgment — just options.\"",
+      "bodySw": "Ukiwa tayari kuwa na msaada, unaweza kusema: \"Nataka kuwa na msaada ya mvinyo au dawa na vile vinaweza kuwa. Sisitaki kuwa na dhivi — tu hivi,\"",
+      "whatsappScript": "Hi, I'd like to speak confidentially about substance use support. I'm looking for options, not judgment. Can you help me?",
+      "whatsappScriptSw": "Jambo, nataka kuwa na msaada ya matumizi ya maovu kwa ufuatiliaji. Nataka chaguo, sio dhivi. Unasaidia?",
+      "next": "end"
+    },
+    {
+      "id": "end",
+      "kind": "end",
+      "summary": "Your plan: Name the substance → Learn its effects → Connect with recovery or counselling → Set your own goals, your pace.",
+      "summarySw": "Mpango wako: Jina dawa → Jua matokeo → Unga na matibabu → Malengo yako, pole pole."
+    }
+  ]
+}

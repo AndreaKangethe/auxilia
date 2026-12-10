@@ -1,0 +1,83 @@
+{
+  "id": "distress",
+  "version": 2,
+  "title": "Emotional distress",
+  "titleSw": "Umovu wa Msingi",
+  "category": "low_mood",
+  "reviewedBy": "AUXILIA product team",
+  "reviewedAt": "2026-12-08",
+  "crisis": false,
+  "entry": ["low_mood", "anxiety_stress", "academic_pressure", "isolation"],
+  "steps": [
+    {
+      "id": "acknowledge",
+      "kind": "info",
+      "body": "You don't have to explain it perfectly. What you're feeling is real, and support exists.",
+      "bodySw": "Haujataki kuelezea kwa usahihi. Unayoona ni kweli, na msaada ukiwa na sehemu.",
+      "next": "name-it"
+    },
+    {
+      "id": "name-it",
+      "kind": "choice",
+      "prompt": "Which of these feels closest to what you're experiencing right now?",
+      "promptSw": "Yoyote yake hii inavyosambaa zaidi kile unachoangalia sasa?",
+      "options": [
+        { "label": "I feel sad, low, or hopeless", "next": "low-mood-info", "labelSw": "Nina huzuni, nadhiri, au amayo" },
+        { "label": "I feel anxious, overwhelmed, or panicky", "next": "anxiety-info", "labelSw": "Nina hofu, nimeshindwa, au panic" },
+        { "label": "I'm struggling with study pressure or deadlines", "next": "academic-info", "labelSw": "Nashindwa na uzito wa kusoma au mda" },
+        { "label": "I feel alone or disconnected", "next": "isolation-info", "labelSw": "Ninasaidia au mwanzo" },
+        { "label": "I'd rather pick something else", "next": "resources", "labelSw": "Nataka chagua nengine" }
+      ],
+      "next": "resources"
+    },
+    {
+      "id": "low-mood-info",
+      "kind": "info",
+      "body": "Low mood can make small steps feel huge. Try: one glass of water, one message to someone you trust, five minutes of fresh air. You don't have to fix everything today.",
+      "bodySw": "Uhojuno unaweza kuifanya hatua ndogo kubwa. Jaribu: kiali moja ya maji, ujumbe mmoja kwa mtu unayemtia, dakika tano ya hewa tofauti. Hushitaki kuweka yote kamili leo.",
+      "next": "resources"
+    },
+    {
+      "id": "anxiety-info",
+      "kind": "info",
+      "body": "When anxiety builds, your body is signalling safety first. Try: slow breaths — in for four, hold for four, out for four. Ground yourself by naming five things you can see around you.",
+      "bodySw": "Inayofika hofu, mwili wako ni kuweka salama kabisa. Jaribu: mazao ya macho yaliyopandwa: ndani ya nane, hold for four, out for four. Jiunga na mazingira yako na jina tano za vitu unaweza kuona karibu.",
+      "next": "resources"
+    },
+    {
+      "id": "academic-info",
+      "kind": "info",
+      "body": "Study pressure is real. Consider speaking with your department's student support office — they can help with extensions, workload, or deferral options.",
+      "bodySw": "Uzito wa ni. Angalia kuwa na msaada ya kufanya mafunzo, wazi au kutaka malipo. Hawa wateja.",
+      "next": "resources"
+    },
+    {
+      "id": "isolation-info",
+      "kind": "info",
+      "body": "Feeling alone doesn't mean you are alone. One small connection — a classmate, a peer group, a helpline — can shift the day.",
+      "bodySw": "Kuona wewe pekee ha maana wewe ni pekee. Usambazaji mdogo — rafiki shule, kikundi, msaada — weza kuweka siku.",
+      "next": "resources"
+    },
+    {
+      "id": "resources",
+      "kind": "resource",
+      "filter": { "kinds": ["counselling", "peer"], "campus": "main" },
+      "next": "script"
+    },
+    {
+      "id": "script",
+      "kind": "script",
+      "body": "When you're ready to reach out, you could say: \"I've been struggling lately and I'd like to talk to someone about support options. Can you help me book an appointment?\"",
+      "bodySw": "Ukiwa tayari kuwa na msaada, unaweza kusema: \"Nimeshindwa kwa mwisho wa jana na nataka kuwa na mtu. Unanisaidia kuwa na akadi ya mpango?\"",
+      "whatsappScript": "Hi, I'm a student reaching out for support. I've been struggling lately and would like to book an appointment. Can you help me with available times?",
+      "whatsappScriptSw": "Jambo, mimi ni mwanafunzi anapata msaada. Nimeshindwa kwa nyakati zilizopita na nataka kuwa na appointment. Unasaidia na wakati vipya?",
+      "next": "end"
+    },
+    {
+      "id": "end",
+      "kind": "end",
+      "summary": "Your plan: Name what you're feeling → Try one small step → Connect with a campus resource → Reach out using the script above. You don't have to do it all at once.",
+      "summarySw": "Mpango wako: Jina kile unachoona → Jaribu hatua ndogo moja → Unga na rasilimali ya chuo → Wasiliana kwa upande"
+    }
+  ]
+}

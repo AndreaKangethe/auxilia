@@ -1,0 +1,48 @@
+{
+  "id": "crisis",
+  "version": 2,
+  "title": "Crisis support",
+  "titleSw": "Msada wa Shwari",
+  "category": "other",
+  "reviewedBy": "AUXILIA product team",
+  "reviewedAt": "2026-12-08",
+  "crisis": true,
+  "entry": [],
+  "steps": [
+    {
+      "id": "immediate",
+      "kind": "info",
+      "body": "If you are in immediate danger or think you might act on thoughts of harming yourself, call emergency services now. In Kenya: 999 or 112.",
+      "bodySw": "Ukiwa hatua sasa au unaona, piga 999 au 112.",
+      "next": "contacts"
+    },
+    {
+      "id": "contacts",
+      "kind": "resource",
+      "filter": { "kinds": ["crisis"] },
+      "next": "script"
+    },
+    {
+      "id": "script",
+      "kind": "script",
+      "body": "You don't have to go through this alone. Call a crisis line, tell someone you trust, or go to the nearest hospital. Help is available 24/7.",
+      "bodySw": "Haujataki kuwa na msaada. Piga msaada, eleza mtu unamtia, au tembelea ospitali ya karibu. Msaada iko 24/7.",
+      "whatsappScript": "I need urgent help. I'm having thoughts of self-harm or suicide. Can someone call me back or meet me?",
+      "whatsappScriptSw": "Nataka msaada haraka. Nimeona mawazo ya kujiuma. Mtu ananionyesha?",
+      "next": "not-emergency"
+    },
+    {
+      "id": "not-emergency",
+      "kind": "info",
+      "body": "AUXILIA is not an emergency service. We do not predict risk or intervene in crises. If you are in danger, contact emergency services directly.",
+      "bodySw": "AUXILIA si huduma ya shwari. Sasa si msaada wa shwari. Ukiwa hatua, wasiliana.",
+      "next": "end"
+    },
+    {
+      "id": "end",
+      "kind": "end",
+      "summary": "You are not alone. Call 999 or 112 in Kenya, contact a crisis line, or tell someone you trust right now.",
+      "summarySw": "Hauwi pekee. Piga 999 au 112 Kenya, wasiliana na msaada, au eleza mtu unamtia sasa."
+    }
+  ]
+}
